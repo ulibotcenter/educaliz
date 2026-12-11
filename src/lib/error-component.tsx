@@ -1,7 +1,15 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
+import { useEffect } from "react";
+import * as Sentry from "@sentry/tanstackstart-react";
 import { TriangleAlert } from "lucide-react";
+import { readDsn } from "@/lib/sentry-privacy";
 
 export function AppErrorComponent({ error }: ErrorComponentProps) {
+  useEffect(() => {
+    if (!readDsn(import.meta.env.VITE_SENTRY_DSN)) return;
+    Sentry.captureException(error);
+  }, [error]);
+
   return (
     <main
       className={

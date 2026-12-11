@@ -1,6 +1,7 @@
 import type { Plugin } from "vite";
 import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { sentryTanstackStart } from "@sentry/tanstackstart-react/vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { nitro } from "nitro/vite";
@@ -63,7 +64,9 @@ function authPopupPlugin(): Plugin {
             return;
           }
 
-          const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "localhost:8080");
+          const host = String(
+            req.headers["x-forwarded-host"] ?? req.headers.host ?? "localhost:8080",
+          );
           const proto = String(
             req.headers["x-forwarded-proto"] ??
               ((req.socket as { encrypted?: boolean } | undefined)?.encrypted ? "https" : "http"),
@@ -141,5 +144,31 @@ export default defineConfig(({ command }) => ({
     tanstackStart(),
     ...(command === "build" ? [nitro({ preset: "vercel" })] : []),
     viteReact(),
+    // Last: source maps + Nitro loads instrument.server.ts at server start.
+    // Without SENTRY_AUTH_TOKEN the upload is skipped and the build still succeeds.
+    ...sentryBuildPlugins(),
   ],
 }));
+
+function sentryBuildPlugins(): Plugin[] {
+  const token = process.env.SENTRY_AUTH_TOKEN?.trim();
+  if (token) {
+    return sentryTanstackStart({
+      telemetry: false,
+      authToken: token,
+    });
+  }
+  return sentryTanstackStart({
+    telemetry: false,
+    sourcemaps: { upload: false },
+    release: {
+      create: false,
+      finalize: false,
+      setCommits: false,
+      deploy: false,
+    },
+    errorHandler(error) {
+      console.warn(`[sentry] build plugin: ${error.message}`);
+    },
+  });
+}
